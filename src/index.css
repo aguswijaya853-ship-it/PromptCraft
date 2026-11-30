@@ -1,0 +1,149 @@
+@import "tailwindcss";
+
+.a4-formal-doc {
+  font-family: var(--doc-font-family, 'Times New Roman', Times, Georgia, serif);
+  font-size: 12pt;
+  line-height: 1.15;
+  color: #000000;
+}
+
+.a4-formal-doc h1,
+.a4-formal-doc h2,
+.a4-formal-doc h3,
+.a4-formal-doc p,
+.a4-formal-doc td,
+.a4-formal-doc th,
+.a4-formal-doc div,
+.a4-formal-doc span,
+.a4-formal-doc li,
+.a4-formal-doc ol,
+.a4-formal-doc ul {
+  font-family: var(--doc-font-family, 'Times New Roman', Times, Georgia, serif);
+  line-height: 1.22;
+}
+
+.a4-formal-doc .leading-normal,
+.a4-formal-doc .border-b-2 {
+  line-height: 1.4;
+}
+
+.a4-formal-doc table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 11pt;
+  line-height: 1.15;
+}
+
+.a4-formal-doc th,
+.a4-formal-doc td {
+  border: 1px solid #0f172a;
+  padding: 4px 7px;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 20mm 20mm 20mm 20mm;
+  }
+
+  html,
+  body,
+  #root,
+  main,
+  section {
+    background: white !important;
+    color: #000000 !important;
+    font-size: 12pt !important;
+    line-height: 1.15 !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  header,
+  nav,
+  .print\:hidden,
+  [data-html2canvas-ignore="true"] {
+    display: none !important;
+  }
+
+  .print-modal-backdrop,
+  .print-modal-shell,
+  .print-modal-body {
+    position: static !important;
+    inset: auto !important;
+    overflow: visible !important;
+    max-height: none !important;
+    height: auto !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: white !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    transform: none !important;
+  }
+
+  .a4-print-page {
+    width: 100% !important;
+    min-height: auto !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: white !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+
+  .a4-print-page + .a4-print-page {
+    break-before: page !important;
+    page-break-before: always !important;
+  }
+
+  thead {
+    display: table-header-group !important;
+  }
+
+  .question-print-card,
+  tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .a4-print-break:not(:last-child) {
+    break-after: page !important;
+    page-break-after: always !important;
+  }
+
+  .print-bundle-only {
+    display: block !important;
+  }
+
+  body.printing-modul-ajar .modul-print-hide {
+    display: none !important;
+  }
+
+  body.printing-modul-ajar #ai-test-result-container {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}
