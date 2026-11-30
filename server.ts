@@ -24,9 +24,9 @@ if (fs.existsSync(serverPdfWorkerPath) && pdfjsLib.GlobalWorkerOptions) {
 const app = express();
 const port = parseInt(process.env.PORT || '3000', 10);
 
-const MAX_PDF_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB
+const MAX_PDF_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB
 
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '25mb' }));
 
 // Persistent share storage for Exam Collaboration links
 const EXAM_SHARES_FILE = '/tmp/exam-shares-store.json';
@@ -775,7 +775,7 @@ app.post('/api/gemini/generate', async (req, res) => {
                 ...getThinkingConfigForModel(model),
               },
             }),
-            20_000,
+            45_000,
             model
           );
 
@@ -1058,11 +1058,11 @@ function serverBuildChapterSummary(lines: string[], title: string) {
     .filter((s) => s.length >= 24 && s.length <= 320 && !isServerPdfNoiseLine(s));
   return {
     summary:
-      sentences.slice(0, 3).join(' ') ||
-      joined.slice(0, 380) ||
+      sentences.slice(0, 4).join(' ') ||
+      joined.slice(0, 600) ||
       `Ringkasan materi pembelajaran untuk ${title}.`,
-    keyPoints: sentences.slice(0, 5).map((s) => s.slice(0, 200)),
-    content: bodyLines.join('\n').slice(0, 4500),
+    keyPoints: sentences.slice(0, 10).map((s) => s.slice(0, 260)),
+    content: bodyLines.join('\n'),
   };
 }
 
@@ -1083,7 +1083,7 @@ async function extractPdfTextAndChaptersServer(buffer: Buffer): Promise<{
       verbosity: 0,
     });
     const pdfDoc = await loadingTask.promise;
-    const maxPages = Math.min(pdfDoc.numPages, 220);
+    const maxPages = pdfDoc.numPages;
     const pages: { pageNum: number; lines: string[]; text: string }[] = [];
     let totalChars = 0;
 
@@ -1094,7 +1094,7 @@ async function extractPdfTextAndChaptersServer(buffer: Buffer): Promise<{
       const text = lines.join('\n');
       pages.push({ pageNum: p, lines, text });
       totalChars += text.length;
-      if (totalChars >= 140_000) break;
+      if (totalChars >= 2_000_000) break;
     }
 
     const joined = sanitizeServerPdfText(
@@ -1147,11 +1147,11 @@ async function extractPdfTextAndChaptersServer(buffer: Buffer): Promise<{
           .filter((c) => c.pageIdx >= 0 && c.pageIdx < pages.length)
           .sort((a, b) => a.pageIdx - b.pageIdx);
         const chapterBm = valid.filter((b) => SERVER_STRICT_CHAPTER_RE.test(b.title));
-        const chosen = chapterBm.length >= 2 ? chapterBm : valid.length >= 2 && valid.length <= 16 ? valid : [];
+        const chosen = chapterBm.length >= 2 ? chapterBm : valid.length >= 2 && valid.length <= 60 ? valid : [];
 
-        for (let i = 0; i < Math.min(chosen.length, 15); i++) {
+        for (let i = 0; i < Math.min(chosen.length, 60); i++) {
           const cur = chosen[i];
-          const nextIdx = i + 1 < chosen.length ? chosen[i + 1].pageIdx : Math.min(pages.length, cur.pageIdx + 25);
+          const nextIdx = i + 1 < chosen.length ? chosen[i + 1].pageIdx : pages.length;
           const sliceLines = pages
             .slice(cur.pageIdx, Math.max(cur.pageIdx + 1, nextIdx))
             .flatMap((pg) => pg.lines);
@@ -1226,7 +1226,7 @@ async function extractPdfTextAndChaptersServer(buffer: Buffer): Promise<{
         }
       }
 
-      const sorted = [...byKey.values()].sort((a, b) => a.order - b.order || a.pageIdx - b.pageIdx).slice(0, 15);
+      const sorted = [...byKey.values()].sort((a, b) => a.order - b.order || a.pageIdx - b.pageIdx).slice(0, 60);
       const byPagePos = [...sorted].sort((a, b) => a.pageIdx - b.pageIdx || a.lineIdx - b.lineIdx);
       const contentMap = new Map<string, ReturnType<typeof serverBuildChapterSummary>>();
 
@@ -1234,7 +1234,7 @@ async function extractPdfTextAndChaptersServer(buffer: Buffer): Promise<{
         const cur = byPagePos[i];
         const nxt = i + 1 < byPagePos.length ? byPagePos[i + 1] : null;
         const startP = cur.pageIdx;
-        const endP = nxt ? nxt.pageIdx : Math.min(pages.length - 1, startP + 20);
+        const endP = nxt ? nxt.pageIdx : pages.length - 1;
         const collected: string[] = [];
         for (let p = startP; p <= endP && p < pages.length; p++) {
           const pgLines = pages[p].lines;
@@ -1270,7 +1270,7 @@ async function extractPdfTextAndChaptersServer(buffer: Buffer): Promise<{
     }
 
     return {
-      extractedText: joined.slice(0, 75_000),
+      extractedText: joined,
       rawChapters,
     };
   } catch (err) {
@@ -1403,8 +1403,8 @@ KETENTUAN OUTPUT JSON:
 1. "documentTitle": Judul dokumen/buku ajar yang terbaca.
 2. "detectedTopic": Topik utama yang paling relevan dengan isi dokumen dan materi "${params.topic}".
 3. "learningObjective": 1 kalimat Tujuan Pembelajaran terukur sesuai dokumen.
-4. "summaryMarkdown": Ringkasan lengkap namun mudah dipahami guru & siswa (gunakan poin-poin inti dan penjelasan terstruktur dalam Bahasa ${params.language || 'Indonesia'}). JANGAN pernah menyertakan kode sintaks PDF mentah atau karakter rusak.
-5. "chapters": Daftar bab/materi inti dalam PDF (maksimal 12 bab, urut Bab 1, Bab 2, dst.), tiap bab memuat "chapterNumber", "title", "summary" (2-4 kalimat jelas berisi inti materi bab), dan "keyPoints" (3-5 poin materi siap dijadikan bahan soal).
+4. "summaryMarkdown": Ringkasan lengkap seluruh materi bab yang terbaca dalam dokumen PDF (gunakan poin-poin inti dan penjelasan terstruktur dalam Bahasa ${params.language || 'Indonesia'}). JANGAN pernah menyertakan kode sintaks PDF mentah atau karakter rusak.
+5. "chapters": Daftar seluruh bab/materi inti dalam PDF secara urut (Bab 1, Bab 2, dst.), tiap bab memuat "chapterNumber", "title", "summary" (2-4 kalimat jelas berisi inti materi bab), dan "keyPoints" (3-6 poin materi siap dijadikan bahan soal).
 6. "questions": Buat TEPAT ${targetCount} butir soal yang AKURAT berdasarkan fakta, konsep, definisi, contoh, atau data di dalam isi PDF dan sesuai bab terpilih!
    - "typeLabel" gunakan terutama "Pilihan Ganda" (sertakan "Isian Singkat", "Essay / Uraian", atau "Benar / Salah" bila sesuai komposisi).
    - Untuk Pilihan Ganda, isi "options" sebanyak ${params.pgOptionsCount} opsi (${letters}), diawali huruf "A. ...", "B. ...", dst., dan "answerKey" berisi huruf kunci ("A", "B", dst.) yang tersebar merata (tidak hanya A).
@@ -1460,10 +1460,10 @@ async function runGeminiPdfJson(
   return { ok: false, error: combinedErr };
 }
 
-// API Endpoint 5: Analyze uploaded PDF (max 50 MB) -> extract clean text, chapters, auto-summary & chapter-accurate questions
+// API Endpoint 5: Analyze uploaded PDF (max 100 MB) -> extract clean text, chapters, auto-summary & chapter-accurate questions
 app.post(
   '/api/exam/analyze-pdf',
-  express.raw({ type: ['application/pdf', 'application/octet-stream'], limit: '55mb' }),
+  express.raw({ type: ['application/pdf', 'application/octet-stream'], limit: '105mb' }),
   async (req, res) => {
     let tempPdfPath = '';
     let uploadedGeminiFileName = '';
@@ -1476,7 +1476,7 @@ app.post(
       }
       if (pdfBuffer.length > MAX_PDF_UPLOAD_BYTES) {
         return res.status(413).json({
-          error: `Ukuran PDF (${(pdfBuffer.length / (1024 * 1024)).toFixed(1)} MB) melebihi batas maksimal 50 MB per file.`,
+          error: `Ukuran PDF (${(pdfBuffer.length / (1024 * 1024)).toFixed(1)} MB) melebihi batas maksimal 100 MB per file.`,
         });
       }
 
@@ -1520,15 +1520,16 @@ app.post(
       let geminiResult: { ok: true; data: any } | { ok: false; error: string };
 
       if (extractedText.length >= 350) {
+        const perChapterCap = Math.max(2500, Math.floor(90_000 / Math.max(rawChapters.length, 1)));
         const chaptersSnippet = rawChapters
           .map(
             (ch) =>
-              `### ${ch.title}\nRingkasan: ${ch.summary}\n${(ch.content || '').slice(0, 2400)}`
+              `### ${ch.title}\nRingkasan: ${ch.summary}\n${(ch.content || '').slice(0, perChapterCap)}`
           )
           .join('\n\n')
-          .slice(0, 42_000);
+          .slice(0, 110_000);
         const promptPayload = `${instructionText}\n\n[PETA BAB & ISI BERSIH DOKUMEN PDF (${fileName})]\n${
-          chaptersSnippet || extractedText.slice(0, 42_000)
+          chaptersSnippet || extractedText.slice(0, 110_000)
         }`;
         geminiResult = await runGeminiPdfJson(ai, [{ text: promptPayload }]);
       } else if (pdfBuffer.length <= 15 * 1024 * 1024) {
@@ -1686,14 +1687,16 @@ app.post('/api/exam/pdf-chapter-questions', async (req, res) => {
         : chapterList;
     const effectiveChapters = targetChapters.length > 0 ? targetChapters : chapterList;
 
+    const perChapterCap = Math.max(2800, Math.floor(90_000 / Math.max(effectiveChapters.length, 1)));
     const chapterContext = effectiveChapters
       .map(
         (ch: any) =>
           `- ${ch.chapterNumber || ''} ${ch.title}:\n  Ringkasan: ${ch.summary || ''}\n  Poin: ${(ch.keyPoints || []).join('; ')}${
-            ch.content ? `\n  Kutipan: ${sanitizeServerPdfText(String(ch.content)).slice(0, 2600)}` : ''
+            ch.content ? `\n  Kutipan: ${sanitizeServerPdfText(String(ch.content)).slice(0, perChapterCap)}` : ''
           }`
       )
-      .join('\n\n');
+      .join('\n\n')
+      .slice(0, 100_000);
 
     const instructionText = buildPdfAnalysisInstruction({
       fileName: String(fileName),
@@ -1709,7 +1712,7 @@ app.post('/api/exam/pdf-chapter-questions', async (req, res) => {
     const cleanExtracted = sanitizeServerPdfText(String(extractedText));
     const contextBlock = `${instructionText}\n\n[MATERI BAB TERPILIH DARI PDF]\n${chapterContext}\n\n[KUTIPAN TEKS BERSIH PDF]\n${cleanExtracted.slice(
       0,
-      36_000
+      90_000
     )}`;
 
     const geminiResult = await runGeminiPdfJson(ai, [{ text: contextBlock }]);
@@ -1920,17 +1923,19 @@ app.post('/api/exam/generate-structured', async (req, res) => {
     const lettersList = ['A', 'B', 'C', 'D', 'E'].slice(0, optCount);
     const cleanRef = sanitizeServerPdfText(
       String(selectedChaptersContext || config.referenceText || '')
-    ).slice(0, 14_000);
+    ).slice(0, 80_000);
 
     const systemInstruction = `Anda adalah Pakar Asesmen Pendidikan Indonesia, Penulis Soal Kurikulum Merdeka/K13/Madrasah/ANBK/TKA yang menyusun butir soal autentik, faktual, dan berkualitas tinggi.
 Seluruh soal WAJIB ditulis sesuai mata pelajaran, jenjang kelas, bahasa pengantar, materi/topik pokok, materi referensi/bab PDF, dan konfigurasi prompt.
 DILARANG membuat soal template generik seperti "komponen utama saling bekerja sama" atau "menukar posisi penyebab dan akibat" yang tidak menyebut materi spesifik. Setiap soal HARUS menguji konsep, fakta, kasus, tokoh, rumus, nilai, ayat/kosakata, atau fenomena NYATA dari topik yang diminta!`;
 
     const BATCH_SIZE = 15;
-    const allGenerated: any[] = [];
-
+    const batches: RequestedExamSlot[][] = [];
     for (let start = 0; start < slots.length; start += BATCH_SIZE) {
-      const batchSlots = slots.slice(start, start + BATCH_SIZE);
+      batches.push(slots.slice(start, start + BATCH_SIZE));
+    }
+
+    const generateBatch = async (batchSlots: RequestedExamSlot[]) => {
       const slotSpecs = batchSlots
         .map((s) => {
           const keyHint = s.targetAnswerLetter
@@ -2031,14 +2036,10 @@ ${slotSpecs}
 
       if (!batchData) {
         const errMsg = modelErrors.join(' | ') || 'Gagal menghasilkan butir soal terstruktur.';
-        console.error('[Generate Structured] All models failed:', errMsg);
-        return res.status(502).json({
-          error: `Gagal menghasilkan soal otomatis dari AI: ${errMsg}`,
-        });
+        throw new Error(errMsg);
       }
 
-      // Align each slot cleanly with returned item
-      batchSlots.forEach((slot, idx) => {
+      return batchSlots.map((slot, idx) => {
         const rawItem =
           batchData!.find((q) => Number(q?.number) === slot.number) || batchData![idx] || {};
 
@@ -2063,7 +2064,7 @@ ${slotSpecs}
             ? rawItem.visualRole
             : null);
 
-        allGenerated.push({
+        return {
           number: slot.number,
           typeLabel: slot.typeLabel,
           sectionCode: slot.sectionCode,
@@ -2096,10 +2097,22 @@ ${slotSpecs}
           distractorNotes: String(rawItem.distractorNotes || '').trim(),
           visualRole: resolvedVisualRole,
           visualPrompt: resolvedVisualRole ? String(rawItem.visualPrompt || '').trim() : '',
-        });
+        };
+      });
+    };
+
+    let batchResults: any[][];
+    try {
+      batchResults = await Promise.all(batches.map((b) => generateBatch(b)));
+    } catch (batchErr: any) {
+      const errMsg = batchErr?.message || 'Gagal menghasilkan butir soal terstruktur.';
+      console.error('[Generate Structured] Batch failed:', errMsg);
+      return res.status(502).json({
+        error: `Gagal menghasilkan soal otomatis dari AI: ${errMsg}`,
       });
     }
 
+    const allGenerated = batchResults.flat().sort((a, b) => a.number - b.number);
     return res.json({ questions: allGenerated });
   } catch (err: any) {
     console.error('Error in /api/exam/generate-structured:', err);
@@ -2475,6 +2488,11 @@ ${String(prompt).trim()}
     console.error('Error in /api/exam/generate-visual-svg:', err);
     return res.status(500).json({ error: err?.message || 'Gagal membuat gambar dari prompt.' });
   }
+});
+
+// Ensure unmatched /api/* endpoints return JSON 404 instead of SPA HTML
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'Endpoint API tidak ditemukan.' });
 });
 
 // Setup Vite in development or static serving in production

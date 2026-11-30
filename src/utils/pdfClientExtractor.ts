@@ -166,14 +166,14 @@ function buildSummaryAndKeyPoints(lines: string[], fallbackTitle: string): {
     .filter((s) => s.length >= 24 && s.length <= 320 && !isPdfSyntaxOrBinaryLine(s));
 
   const summary =
-    sentences.slice(0, 3).join(' ') ||
-    joined.slice(0, 380) ||
+    sentences.slice(0, 4).join(' ') ||
+    joined.slice(0, 600) ||
     `Ringkasan materi pembelajaran untuk ${fallbackTitle}.`;
-  const keyPoints = sentences.slice(0, 5).map((s) => s.slice(0, 200));
+  const keyPoints = sentences.slice(0, 10).map((s) => s.slice(0, 260));
   return {
     summary,
     keyPoints,
-    content: bodyLines.join('\n').slice(0, 4500),
+    content: bodyLines.join('\n'),
   };
 }
 
@@ -189,7 +189,7 @@ export async function extractReadableTextAndChaptersClient(
   });
 
   const pdfDoc = await loadingTask.promise;
-  const maxPages = Math.min(pdfDoc.numPages, 220);
+  const maxPages = pdfDoc.numPages;
   const pages: { pageNum: number; lines: string[]; text: string }[] = [];
   let totalChars = 0;
 
@@ -200,7 +200,7 @@ export async function extractReadableTextAndChaptersClient(
     const pageText = lines.join('\n');
     pages.push({ pageNum: p, lines, text: pageText });
     totalChars += pageText.length;
-    if (totalChars >= 140_000) break;
+    if (totalChars >= 2_000_000) break;
   }
 
   const allCleanText = pages
@@ -260,16 +260,16 @@ export async function extractReadableTextAndChaptersClient(
       const chosenBookmarks =
         chapterBookmarks.length >= 2
           ? chapterBookmarks
-          : validBookmarks.length >= 2 && validBookmarks.length <= 16
+          : validBookmarks.length >= 2 && validBookmarks.length <= 60
           ? validBookmarks
           : [];
 
-      for (let i = 0; i < Math.min(chosenBookmarks.length, 15); i++) {
+      for (let i = 0; i < Math.min(chosenBookmarks.length, 60); i++) {
         const cur = chosenBookmarks[i];
         const nextPage =
           i + 1 < chosenBookmarks.length
             ? chosenBookmarks[i + 1].pageIdx
-            : Math.min(pages.length, cur.pageIdx + 25);
+            : pages.length;
         const sliceLines = pages
           .slice(cur.pageIdx, Math.max(cur.pageIdx + 1, nextPage))
           .flatMap((pg) => pg.lines);
@@ -358,7 +358,7 @@ export async function extractReadableTextAndChaptersClient(
 
     const sortedHeadings = [...byKey.values()]
       .sort((a, b) => a.order - b.order || a.pageIdx - b.pageIdx)
-      .slice(0, 15);
+      .slice(0, 60);
 
     // Also compute page-ordered positions to slice body content accurately
     const byPagePos = [...sortedHeadings].sort((a, b) => a.pageIdx - b.pageIdx || a.lineIdx - b.lineIdx);
@@ -368,7 +368,7 @@ export async function extractReadableTextAndChaptersClient(
       const cur = byPagePos[i];
       const next = i + 1 < byPagePos.length ? byPagePos[i + 1] : null;
       const startPage = cur.pageIdx;
-      const endPage = next ? next.pageIdx : Math.min(pages.length - 1, startPage + 20);
+      const endPage = next ? next.pageIdx : pages.length - 1;
       const collectedLines: string[] = [];
 
       for (let p = startPage; p <= endPage && p < pages.length; p++) {
@@ -430,7 +430,7 @@ export async function extractReadableTextAndChaptersClient(
   }
 
   return {
-    extractedText: sanitizeExtractedPdfText(allCleanText).slice(0, 75_000),
+    extractedText: sanitizeExtractedPdfText(allCleanText),
     chapters,
   };
 }
@@ -446,8 +446,9 @@ export function buildSelectedChaptersReferenceText(
       : chapters;
   const effective = chosen.length > 0 ? chosen : chapters;
 
+  const cleanFallback = sanitizeExtractedPdfText(fallbackText);
   if (effective.length === 0) {
-    return sanitizeExtractedPdfText(fallbackText).slice(0, 10_000);
+    return cleanFallback;
   }
 
   const blocks = effective.map((ch) => {
@@ -456,11 +457,15 @@ export function buildSelectedChaptersReferenceText(
       .map((p) => `- ${p}`)
       .join('\n');
     return `=== ${ch.title} ===\nRingkasan: ${ch.summary}${kp ? `\nPoin Penting:\n${kp}` : ''}${
-      body ? `\nKutipan Materi:\n${body.slice(0, 2400)}` : ''
+      body ? `\nMateri Lengkap:\n${body}` : ''
     }`;
   });
 
-  return blocks.join('\n\n').slice(0, 12_000);
+  const combined = blocks.join('\n\n');
+  if (selectedChapters.length === 0 && cleanFallback.length > combined.length * 1.15) {
+    return `${combined}\n\n=== TEKS LENGKAP DOKUMEN ===\n${cleanFallback}`;
+  }
+  return combined;
 }
 
 export function buildLocalSummaryAndQuestionsFromPdf(params: {
@@ -488,18 +493,22 @@ export function buildLocalSummaryAndQuestionsFromPdf(params: {
       : params.topic?.trim() || effectiveChapters[0]?.title || cleanFileTitle || params.subject;
 
   const summarySections: string[] = [];
-  summarySections.push(`Ringkasan Materi: ${cleanFileTitle || activeTopic}`);
+  summarySections.push(`Materi PDF Lengkap: ${cleanFileTitle || activeTopic}`);
   if (effectiveChapters.length > 0) {
     effectiveChapters.forEach((ch) => {
+      const chBody = sanitizeExtractedPdfText(ch.content || '');
       summarySections.push(`• ${ch.title}\n  ${ch.summary}`);
       if (ch.keyPoints.length > 0) {
-        ch.keyPoints.slice(0, 3).forEach((kp) => {
+        ch.keyPoints.forEach((kp) => {
           summarySections.push(`  - ${kp}`);
         });
       }
+      if (chBody) {
+        summarySections.push(`  [Isi Materi Bab]:\n  ${chBody}`);
+      }
     });
   } else if (cleanExtracted.length > 30) {
-    summarySections.push(cleanExtracted.slice(0, 1200));
+    summarySections.push(cleanExtracted);
   } else {
     summarySections.push(
       `Dokumen "${params.fileName}" dimuat, namun belum ditemukan teks yang dapat disalin (kemungkinan PDF hasil pindai gambar). Anda dapat menempelkan ringkasan materi di kolom referensi di bawah.`

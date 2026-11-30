@@ -5,6 +5,7 @@ import {
   ExamPaperSize,
   QuestionImageAlign,
   QuestionImageSize,
+  SheetLayoutMode,
   getExamPaperSpec,
   getQuestionImageDimensions,
 } from '../data/examGeneratorData';
@@ -32,6 +33,7 @@ export interface ExportMetadata {
   targetAI?: string;
   fontFamily?: DocumentFontFamily;
   paperSize?: ExamPaperSize;
+  sheetLayoutMode?: SheetLayoutMode;
   skipStudentIdentity?: boolean;
   kopSoal?: ExportKopMetadata;
   customQuestionImages?: Record<number, string>;
@@ -439,14 +441,31 @@ export function buildStructuredExamWordBodyHtml(
   }
   const romanNumerals = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'];
 
-  const headerAndInstructionsHtml = `
+  const sheetMode = metadata.sheetLayoutMode || 'illustrated-lks';
+  const isCompactQuiz = sheetMode === 'compact-quiz';
+  const useTwoColWord = sheetMode === 'formal-two-col' || sheetMode === 'compact-quiz';
+
+  const headerAndInstructionsHtml = isCompactQuiz
+    ? `<table style="width: 100%; border-collapse: collapse; border: 1.5pt solid #000000; margin-bottom: 8pt; font-family: ${fontCss}; font-size: 11pt; line-height: 1.15;">
+        <tr>
+          <td style="padding: 5pt 8pt; border: 1pt solid #000000; width: 65%;">
+            <div style="font-size: 12pt; font-weight: bold; text-transform: uppercase;">${escapeHtml(metadata.kopSoal?.examHeaderTitle || metadata.title)}</div>
+            <div>Mapel: <b>${escapeHtml(metadata.subject)}</b> &nbsp;|&nbsp; Kelas: <b>${escapeHtml(metadata.gradeClass)}</b> &nbsp;|&nbsp; Waktu: <b>${escapeHtml(metadata.kopSoal?.durationText || '45 Menit')}</b></div>
+          </td>
+          <td style="padding: 5pt 8pt; border: 1pt solid #000000; width: 35%; vertical-align: middle;">
+            <div>Nama: ....................................</div>
+            <div>No. Absen: .......... &nbsp; Nilai: _____</div>
+          </td>
+        </tr>
+      </table>`
+    : `
     ${buildKopWordHeaderHtml(metadata, fontCss)}
     ${buildStudentIdentityWordTableHtml(metadata, fontCss)}
     ${buildPetunjukWordHtml(fontCss)}
   `;
 
   // Section: Kisi-Kisi Penyusunan Soal (berurutan No. 1 .. N sebelum Naskah Soal)
-  const kisiSectionHtml = payload.includeKisiKisi
+  const kisiSectionHtml = payload.includeKisiKisi && !isCompactQuiz
     ? `
     <div style="font-size: 12pt; font-weight: bold; text-transform: uppercase; border-bottom: 1.5pt solid #000000; padding-bottom: 3pt; margin: 10pt 0 6pt 0; line-height: 1.15;">
       A. KISI-KISI PENYUSUNAN SOAL (${questions.length} BUTIR SOAL)
@@ -489,69 +508,85 @@ export function buildStructuredExamWordBodyHtml(
       const rangeLabel = startNo === endNo ? `Nomor ${startNo}` : `Nomor ${startNo} – ${endNo}`;
       const sectionHeading = `<div style="font-size: 12pt; font-weight: bold; margin: 10pt 0 5pt 0; font-family: ${fontCss}; line-height: 1.15;">${romanNumerals[sIdx % romanNumerals.length]}. ${escapeHtml(sec.typeLabel)} (${rangeLabel})</div>`;
 
-      const itemsHtml = sec.items
-        .map((q) => {
-          const customImg = metadata.customQuestionImages?.[q.number];
-          const imgDim = getQuestionImageDimensions(metadata.questionImageSize);
-          const imgAlign = metadata.questionImageAlign || 'center';
-          const imgHtml = customImg
-            ? `<div style="margin: 5pt 0; text-align: ${imgAlign};"><img src="${customImg}" width="${imgDim.wordWidthPx}" style="max-width: 100%; height: auto; border: 1pt solid #94a3b8;" /><div style="font-size: 10pt; font-style: italic; line-height: 1.15;">Gambar ${q.number}. Stimulus Soal #${q.number}</div></div>`
-            : q.visualRole
-            ? `<div style="margin: 4pt 0; padding: 4pt 8pt; border: 1pt dashed #64748b; font-size: 10.5pt; font-style: italic; background-color: #f8fafc; line-height: 1.15; text-align: ${imgAlign};">[Lampiran Visual Soal #${q.number}: ${escapeHtml(q.visualLabel)}]</div>`
-            : '';
+      const renderQuestionCellHtml = (q: StructuredExamQuestionForExport) => {
+        const customImg = metadata.customQuestionImages?.[q.number];
+        const imgDim = getQuestionImageDimensions(metadata.questionImageSize);
+        const imgAlign = metadata.questionImageAlign || 'center';
+        const imgHtml = customImg
+          ? `<div style="margin: 5pt 0; text-align: ${imgAlign};"><img src="${customImg}" width="${useTwoColWord ? Math.min(imgDim.wordWidthPx, 195) : imgDim.wordWidthPx}" style="max-width: 100%; height: auto; border: 1pt solid #94a3b8;" /><div style="font-size: 9.5pt; font-style: italic; line-height: 1.15;">Gambar ${q.number}. Stimulus Soal #${q.number}</div></div>`
+          : q.visualRole
+          ? `<div style="margin: 4pt 0; padding: 4pt 8pt; border: 1pt dashed #64748b; font-size: 10pt; font-style: italic; background-color: #f8fafc; line-height: 1.15; text-align: ${imgAlign};">[Lampiran Visual Soal #${q.number}: ${escapeHtml(q.visualLabel)}]</div>`
+          : '';
 
-          const tableHtml = q.dataTable
-            ? `<table style="width: 100%; border-collapse: collapse; margin: 5pt 0; font-size: 11pt; line-height: 1.15;">
-                <thead>
-                  <tr>${q.dataTable.headers
-                    .map(
-                      (h) =>
-                        `<th style="border: 1pt solid #000000; padding: 3.5pt 6pt; background-color: #f1f5f9; text-align: left; font-weight: bold;">${escapeHtml(h)}</th>`
-                    )
-                    .join('')}</tr>
-                </thead>
-                <tbody>
-                  ${q.dataTable.rows
-                    .map(
-                      (row) =>
-                        `<tr>${row
-                          .map(
-                            (cell) =>
-                              `<td style="border: 1pt solid #000000; padding: 3.5pt 6pt; vertical-align: top;">${escapeHtml(cell)}</td>`
-                          )
-                          .join('')}</tr>`
-                    )
-                    .join('')}
-                </tbody>
-              </table>`
-            : '';
-
-          const optionsHtml = q.options
-            ? `<table style="width: 100%; border-collapse: collapse; margin-top: 3pt; font-size: 12pt; line-height: 1.15;">
-                ${q.options
+        const tableHtml = q.dataTable
+          ? `<table style="width: 100%; border-collapse: collapse; margin: 5pt 0; font-size: ${useTwoColWord ? '10pt' : '11pt'}; line-height: 1.15;">
+              <thead>
+                <tr>${q.dataTable.headers
                   .map(
-                    (opt) =>
-                      `<tr><td style="border: none; padding: 1.5pt 0 1.5pt 2pt; vertical-align: top; line-height: 1.15;">${escapeHtml(opt)}</td></tr>`
+                    (h) =>
+                      `<th style="border: 1pt solid #000000; padding: 3pt 5pt; background-color: #f1f5f9; text-align: left; font-weight: bold;">${escapeHtml(h)}</th>`
+                  )
+                  .join('')}</tr>
+              </thead>
+              <tbody>
+                ${q.dataTable.rows
+                  .map(
+                    (row) =>
+                      `<tr>${row
+                        .map(
+                          (cell) =>
+                            `<td style="border: 1pt solid #000000; padding: 3pt 5pt; vertical-align: top;">${escapeHtml(cell)}</td>`
+                        )
+                        .join('')}</tr>`
                   )
                   .join('')}
-              </table>`
-            : !q.dataTable
-            ? `<div style="margin-top: 6pt; font-size: 11pt; color: #334155; line-height: 1.15;">Jawaban: ..........................................................................................................</div>`
-            : '';
+              </tbody>
+            </table>`
+          : '';
 
-          return `<table style="width: 100%; border-collapse: collapse; margin-bottom: 8pt; page-break-inside: avoid; break-inside: avoid; line-height: 1.15;">
-            <tr>
-              <td style="width: 24pt; vertical-align: top; border: none; font-weight: bold; font-size: 12pt; padding: 0; line-height: 1.15;">${q.number}.</td>
-              <td style="vertical-align: top; border: none; font-size: 12pt; padding: 0; text-align: justify; line-height: 1.15;">
-                ${imgHtml}
-                <div style="line-height: 1.15;">${escapeHtml(q.stem)}</div>
-                ${tableHtml}
-                ${optionsHtml}
-              </td>
-            </tr>
-          </table>`;
-        })
-        .join('');
+        const optionsHtml = q.options
+          ? `<table style="width: 100%; border-collapse: collapse; margin-top: 3pt; font-size: ${useTwoColWord ? '11pt' : '12pt'}; line-height: 1.15;">
+              ${q.options
+                .map(
+                  (opt) =>
+                    `<tr><td style="border: none; padding: 1.5pt 0 1.5pt 2pt; vertical-align: top; line-height: 1.15;">${escapeHtml(opt)}</td></tr>`
+                )
+                .join('')}
+            </table>`
+          : !q.dataTable
+          ? `<div style="margin-top: 6pt; font-size: 10.5pt; color: #334155; line-height: 1.15;">Jawaban: ......................................................</div>`
+          : '';
+
+        return `<table style="width: 100%; border-collapse: collapse; margin-bottom: 6pt; page-break-inside: avoid; break-inside: avoid; line-height: 1.15;">
+          <tr>
+            <td style="width: 22pt; vertical-align: top; border: none; font-weight: bold; font-size: ${useTwoColWord ? '11pt' : '12pt'}; padding: 0; line-height: 1.15;">${q.number}.</td>
+            <td style="vertical-align: top; border: none; font-size: ${useTwoColWord ? '11pt' : '12pt'}; padding: 0; text-align: justify; line-height: 1.15;">
+              ${imgHtml}
+              <div style="line-height: 1.15;">${escapeHtml(q.stem)}</div>
+              ${tableHtml}
+              ${optionsHtml}
+            </td>
+          </tr>
+        </table>`;
+      };
+
+      let itemsHtml = '';
+      if (useTwoColWord) {
+        const rows: string[] = [];
+        for (let idx = 0; idx < sec.items.length; idx += 2) {
+          const left = sec.items[idx];
+          const right = sec.items[idx + 1];
+          rows.push(
+            `<tr>
+              <td style="width: 50%; vertical-align: top; padding: 4pt 8pt 4pt 0; border: none; border-right: 0.75pt solid #cbd5e1;">${renderQuestionCellHtml(left)}</td>
+              <td style="width: 50%; vertical-align: top; padding: 4pt 0 4pt 8pt; border: none;">${right ? renderQuestionCellHtml(right) : ''}</td>
+            </tr>`
+          );
+        }
+        itemsHtml = `<table style="width: 100%; border-collapse: collapse; margin-bottom: 6pt;">${rows.join('')}</table>`;
+      } else {
+        itemsHtml = sec.items.map((q) => renderQuestionCellHtml(q)).join('');
+      }
 
       return sectionHeading + itemsHtml;
     })
@@ -559,7 +594,7 @@ export function buildStructuredExamWordBodyHtml(
 
   const naskahSectionHtml = `
     <div style="font-size: 12pt; font-weight: bold; text-transform: uppercase; border-bottom: 1.5pt solid #000000; padding-bottom: 3pt; margin: 10pt 0 6pt 0; line-height: 1.15;">
-      ${payload.includeKisiKisi ? 'B. ' : ''}NASKAH SOAL (${questions.length} BUTIR SOAL)
+      ${payload.includeKisiKisi && !isCompactQuiz ? 'B. ' : ''}NASKAH SOAL (${questions.length} BUTIR SOAL)
     </div>
     ${soalSectionsHtml}
     <div style="margin-top: 14pt; text-align: center; font-style: italic; font-size: 11pt; border-top: 1pt solid #cbd5e1; padding-top: 6pt; line-height: 1.15;">

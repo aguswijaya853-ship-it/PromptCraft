@@ -23,6 +23,7 @@ import {
   QUESTION_IMAGE_SIZE_SPECS,
   getExamPaperSpec,
   getQuestionImageDimensions,
+  getSheetLayoutModeOption,
 } from '../data/examGeneratorData';
 import { DocumentFontFamily, getDocumentFontOption } from '../types';
 import {
@@ -103,6 +104,7 @@ export const ExamPrintPreviewModal: React.FC<ExamPrintPreviewModalProps> = ({
 
   const fontOption = getDocumentFontOption(documentFont);
   const paperSpec = getExamPaperSpec(config.paperSize);
+  const sheetModeOpt = getSheetLayoutModeOption(config.sheetLayoutMode);
 
   const sectionRomanMap = React.useMemo(() => {
     const map: Record<string, string> = {};
@@ -349,10 +351,10 @@ export const ExamPrintPreviewModal: React.FC<ExamPrintPreviewModalProps> = ({
               </div>
               <div className="min-w-0">
                 <h2 className="text-sm sm:text-base font-black text-slate-900 truncate">
-                  Pratinjau Cetak SAS Standar Sekolah ({paperSpec.label})
+                  Pratinjau Cetak {sheetModeOpt.shortLabel} ({paperSpec.label})
                 </h2>
                 <p className="text-[11px] text-slate-600 truncate">
-                  {paperSpec.fullLabel} · Margin 20 mm · {formalTypography ? `${fontOption.shortName} 12pt · Spasi 1,15` : 'Gaya Visual LKS'} · {totalPreviewPages} Lembar Siap Cetak
+                  {paperSpec.fullLabel} · Mode: {sheetModeOpt.title} · {formalTypography ? `${fontOption.shortName} 12pt · Spasi 1,15` : 'Gaya Visual LKS'} · {totalPreviewPages} Lembar Siap Cetak
                 </p>
               </div>
             </div>
@@ -827,17 +829,38 @@ export const ExamPrintPreviewModal: React.FC<ExamPrintPreviewModalProps> = ({
                       className="a4-print-page a4-print-break flex flex-col bg-white border border-slate-300 shadow-lg p-[18mm] space-y-2.5 text-black leading-[1.18] print:border-0 print:shadow-none print:p-0 print:min-h-0"
                     >
                       {sheetNumber === 1 && !includeKisi ? (
-                        <>
-                          {renderFormalKopHeader()}
-                          {renderStudentIdentityTable()}
-                          {renderPetunjukBox()}
-                          <div className="border-b-2 border-slate-900 pb-2 mb-1 pt-0.5 flex items-center justify-between gap-2 text-[12pt] font-bold uppercase leading-normal">
-                            <span>Naskah Soal ({questions.length} Butir)</span>
-                            <span className="text-[10.5pt] font-normal whitespace-nowrap">
-                              Lembar {sheetNumber} / {totalNaskah}
-                            </span>
-                          </div>
-                        </>
+                        sheetModeOpt.id === 'compact-quiz' ? (
+                          <>
+                            <div className="border-2 border-slate-900 rounded-lg px-3 py-2 flex items-center justify-between gap-3 text-[10.5pt] leading-tight">
+                              <div>
+                                <div className="font-bold uppercase text-[11.5pt]">
+                                  {config.kopSoal.examHeaderTitle || config.assessmentType}
+                                </div>
+                                <div>
+                                  Mapel: <strong>{config.subject}</strong> · Kelas:{' '}
+                                  <strong>{config.gradeLabel}</strong> · Waktu:{' '}
+                                  <strong>{config.kopSoal.durationText || '45 Menit'}</strong>
+                                </div>
+                              </div>
+                              <div className="text-right text-[10pt] shrink-0">
+                                <div>Nama: _____________________</div>
+                                <div>No: ____ · Nilai: ______</div>
+                              </div>
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            {renderFormalKopHeader()}
+                            {renderStudentIdentityTable()}
+                            {renderPetunjukBox()}
+                            <div className="border-b-2 border-slate-900 pb-2 mb-1 pt-0.5 flex items-center justify-between gap-2 text-[12pt] font-bold uppercase leading-normal">
+                              <span>Naskah Soal ({questions.length} Butir)</span>
+                              <span className="text-[10.5pt] font-normal whitespace-nowrap">
+                                Lembar {sheetNumber} / {totalNaskah}
+                              </span>
+                            </div>
+                          </>
+                        )
                       ) : sheetNumber === 1 && includeKisi ? (
                         <div className="border-b-2 border-slate-900 pb-2 mb-1 flex items-center justify-between gap-2 text-[12pt] font-bold uppercase leading-normal">
                           <span>
@@ -871,13 +894,25 @@ export const ExamPrintPreviewModal: React.FC<ExamPrintPreviewModalProps> = ({
                               )
                             </div>
 
-                            <div className="space-y-2.5">
+                            <div
+                              className={
+                                sheetModeOpt.isTwoCol
+                                  ? 'grid grid-cols-2 gap-x-4 gap-y-2.5 items-start'
+                                  : 'space-y-2.5'
+                              }
+                            >
                               {sec.items.map((q) => (
                                 <div
                                   key={q.number}
-                                  className="question-print-card break-inside-avoid flex items-start gap-2.5 leading-[1.15]"
+                                  className={`question-print-card break-inside-avoid flex items-start gap-2 leading-[1.15] ${
+                                    sheetModeOpt.id === 'akm-stimulus'
+                                      ? 'p-2.5 rounded-lg border border-slate-400 bg-slate-50/40'
+                                      : sheetModeOpt.isTwoCol
+                                      ? 'pr-1'
+                                      : ''
+                                  }`}
                                 >
-                                  <div className="w-7 shrink-0 font-bold text-[12pt] text-right leading-[1.15]">
+                                  <div className="w-6 shrink-0 font-bold text-[11.5pt] text-right leading-[1.15]">
                                     {q.number}.
                                   </div>
                                   <div className="flex-1 min-w-0 space-y-1 leading-[1.15]">

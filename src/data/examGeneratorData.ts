@@ -95,7 +95,77 @@ export interface VisualDesignStyleOption {
   promptDirective: string;
 }
 
-export type SheetLayoutMode = 'illustrated-lks' | 'formal-exam';
+export type SheetLayoutMode =
+  | 'illustrated-lks'
+  | 'formal-exam'
+  | 'formal-two-col'
+  | 'akm-stimulus'
+  | 'compact-quiz';
+
+export interface SheetLayoutModeOption {
+  id: SheetLayoutMode;
+  title: string;
+  shortLabel: string;
+  desc: string;
+  badge: string;
+  isTwoCol: boolean;
+  isFormalDoc: boolean;
+}
+
+export const SHEET_LAYOUT_MODE_OPTIONS: SheetLayoutModeOption[] = [
+  {
+    id: 'illustrated-lks',
+    title: 'LKS Bergambar Ilustratif (2 Kolom)',
+    shortLabel: 'Bergambar LKS (2 Kolom)',
+    desc: 'Kop sekolah kiri + kartu Identitas Peserta Didik kanan atas, grid 2 kolom berbadge oranye, gambar menyatu di soal, dan kotak motivasi.',
+    badge: 'Direkomendasikan',
+    isTwoCol: true,
+    isFormalDoc: false,
+  },
+  {
+    id: 'formal-exam',
+    title: 'Naskah Ujian Resmi SAS (1 Kolom)',
+    shortLabel: 'Resmi SAS (1 Kolom)',
+    desc: 'Tata letak resmi ujian madrasah/sekolah dengan kop garis ganda formal, tabel identitas, petunjuk, dan format 1 kolom hitam-putih hemat tinta.',
+    badge: 'Resmi Klasik',
+    isTwoCol: false,
+    isFormalDoc: true,
+  },
+  {
+    id: 'formal-two-col',
+    title: 'Naskah Ujian Resmi (2 Kolom Hemat Kertas)',
+    shortLabel: 'Resmi (2 Kolom)',
+    desc: 'Kop garis ganda & tabel identitas resmi di atas, lalu butir soal tersusun 2 kolom sejajar ala naskah UN/TKA cetak untuk menghemat lembar kertas.',
+    badge: 'Hemat Kertas',
+    isTwoCol: true,
+    isFormalDoc: true,
+  },
+  {
+    id: 'akm-stimulus',
+    title: 'Mode AKM / Literasi & Stimulus Kartu',
+    shortLabel: 'AKM Stimulus (1 Kolom)',
+    desc: 'Kartu stimulus 1 kolom lebar dengan badge level kognitif (C1–C6), blok bacaan/tabel luas, dan area analisis HOTS siap cetak.',
+    badge: 'AKM / HOTS',
+    isTwoCol: false,
+    isFormalDoc: false,
+  },
+  {
+    id: 'compact-quiz',
+    title: 'Ulangan Harian / Kuis Ringkas (Tanpa Kop)',
+    shortLabel: 'Kuis Ringkas (2 Kolom)',
+    desc: 'Header 1 baris ringkas tanpa kop panjang & tanpa kisi-kisi halaman 1, soal langsung padat 2 kolom — ideal untuk PH, kuis cepat, atau PR.',
+    badge: 'Cepat & Padat',
+    isTwoCol: true,
+    isFormalDoc: false,
+  },
+];
+
+export function getSheetLayoutModeOption(mode?: SheetLayoutMode | string): SheetLayoutModeOption {
+  return (
+    SHEET_LAYOUT_MODE_OPTIONS.find((m) => m.id === mode) || SHEET_LAYOUT_MODE_OPTIONS[0]
+  );
+}
+
 export type ExamPaperSize = 'A4' | 'Legal' | 'Folio';
 export type SheetCountMode = 'auto' | 'manual';
 export type QuestionImageAlign = 'left' | 'center' | 'right';
@@ -1866,9 +1936,13 @@ export function splitItemsIntoExamSheets<T>(
     return pages;
   }
 
-  const isIllustrated = (options.sheetLayoutMode || 'illustrated-lks') === 'illustrated-lks';
-  // First page has Kop + Identitas + Petunjuk/Kisi summary; subsequent pages have compact banner
-  const firstPageBudget = options.includeKisiOnFirstPage
+  const modeOpt = getSheetLayoutModeOption(options.sheetLayoutMode);
+  const isTwoCol = modeOpt.isTwoCol;
+  const isCompactQuiz = modeOpt.id === 'compact-quiz';
+  // First page has Kop + Identitas + Petunjuk/Kisi summary (except compact-quiz which uses a 1-line header)
+  const firstPageBudget = isCompactQuiz
+    ? paperSpec.autoNextPageBudget - 70
+    : options.includeKisiOnFirstPage
     ? paperSpec.autoFirstPageBudget
     : paperSpec.autoFormalFirstBudget;
   const nextPageBudget = paperSpec.autoNextPageBudget;
@@ -1878,7 +1952,7 @@ export function splitItemsIntoExamSheets<T>(
   let currentHeight = 0;
   let budget = firstPageBudget;
 
-  // Track 2-column row pairing in illustrated-lks mode so side-by-side cards share row height
+  // Track 2-column row pairing so side-by-side cards share row height
   let pendingRowLeftHeight = 0;
   let prevGroupKey: string | null = null;
 
@@ -1890,18 +1964,20 @@ export function splitItemsIntoExamSheets<T>(
     const groupHeaderOverhead = isNewGroup || currentPage.length === 0 ? 34 : 0;
 
     let addedHeight = h + groupHeaderOverhead;
-    if (isIllustrated) {
+    if (isTwoCol) {
       if (isNewGroup || pendingRowLeftHeight === 0) {
-        // Starts a new left column card in 2-col grid
         addedHeight = h + groupHeaderOverhead;
       } else {
-        // Shares the row with pendingRowLeftHeight in 2-col grid
         addedHeight = Math.max(0, h - pendingRowLeftHeight);
       }
     }
 
-    const maxPerPage = isIllustrated
-      ? (pages.length === 0 ? paperSpec.autoMaxPerPageFirst + 3 : paperSpec.autoMaxPerPageNext + 4)
+    const maxPerPage = isTwoCol
+      ? (pages.length === 0
+          ? isCompactQuiz
+            ? paperSpec.autoMaxPerPageNext + 2
+            : paperSpec.autoMaxPerPageFirst + 3
+          : paperSpec.autoMaxPerPageNext + 4)
       : (pages.length === 0 ? paperSpec.autoMaxPerPageFirst : paperSpec.autoMaxPerPageNext);
 
     if (
@@ -1912,16 +1988,15 @@ export function splitItemsIntoExamSheets<T>(
       currentPage = [item];
       currentHeight = h + 34;
       budget = nextPageBudget;
-      pendingRowLeftHeight = isIllustrated ? h : 0;
+      pendingRowLeftHeight = isTwoCol ? h : 0;
       prevGroupKey = groupKey;
     } else {
       currentPage.push(item);
       currentHeight += addedHeight;
-      if (isIllustrated) {
+      if (isTwoCol) {
         if (isNewGroup || pendingRowLeftHeight === 0) {
           pendingRowLeftHeight = h;
         } else {
-          // Pair completed
           pendingRowLeftHeight = 0;
         }
       }
@@ -2075,7 +2150,7 @@ export function buildFullExamPrompt(config: ExamGeneratorConfig): string {
 
   const refBlock =
     config.referenceMode !== 'none' && config.referenceText.trim()
-      ? `\n\n[MATERI REFERENSI GURU (${config.referenceMode.toUpperCase()}${config.referenceFileName ? ` - ${config.referenceFileName}` : ''})]\nGunakan bacaan/referensi berikut sebagai sumber utama penyusunan stimulus dan butir soal:\n"""\n${config.referenceText.trim().slice(0, 4000)}\n"""`
+      ? `\n\n[MATERI REFERENSI GURU (${config.referenceMode.toUpperCase()}${config.referenceFileName ? ` - ${config.referenceFileName}` : ''})]\nGunakan bacaan/referensi berikut sebagai sumber utama penyusunan stimulus dan butir soal:\n"""\n${config.referenceText.trim().slice(0, 16000)}\n"""`
       : '';
 
   const kopBlock = config.kopSoal?.enabled
@@ -2083,11 +2158,18 @@ export function buildFullExamPrompt(config: ExamGeneratorConfig): string {
     : '';
 
   const paperSpec = getExamPaperSpec(config.paperSize);
+  const modeOpt = getSheetLayoutModeOption(config.sheetLayoutMode);
 
   const layoutModeInstruction =
-    config.sheetLayoutMode === 'illustrated-lks'
-      ? `Lembar Soal Bergambar Ilustratif ${paperSpec.label} (Gaya LKS / Canva Edukasi — dilengkapi Kop Sekolah, Identitas Siswa, Petunjuk Pengerjaan, Kisi-Kisi, stimulus gambar/diagram di dalam butir soal, dan kotak motivasi)`
-      : `Naskah Soal SAS Standar Sekolah Resmi — Kertas ${paperSpec.fullLabel}, Margin Standar (2 cm), Font Times New Roman 12pt, Spasi 1,15 (Hitam-Putih Formal, Rapi, Siap Cetak & Siap Diperbanyak)`;
+    modeOpt.id === 'illustrated-lks'
+      ? `Lembar Soal Bergambar Ilustratif ${paperSpec.label} (2 Kolom — Kop Sekolah, Identitas Siswa, Kisi-Kisi, stimulus gambar/diagram di dalam butir soal, dan kotak motivasi)`
+      : modeOpt.id === 'formal-two-col'
+      ? `Naskah Soal Resmi Standar Sekolah Format 2 Kolom Hemat Kertas — Kertas ${paperSpec.fullLabel}, Margin Standar (2 cm), Font Times New Roman 12pt, Spasi 1,15 (Hitam-Putih Formal 2 Kolom ala UN/TKA)`
+      : modeOpt.id === 'akm-stimulus'
+      ? `Lembar Asesmen AKM / Literasi & Stimulus Kartu ${paperSpec.label} — 1 Kolom Lebar dengan kotak wacana/tabel stimulus terstruktur, badge level kognitif, dan analisis HOTS`
+      : modeOpt.id === 'compact-quiz'
+      ? `Ulangan Harian / Kuis Ringkas ${paperSpec.label} — Header 1 baris ringkas tanpa kop panjang, butir soal padat 2 kolom siap diperbanyak cepat`
+      : `Naskah Soal SAS Standar Sekolah Resmi 1 Kolom — Kertas ${paperSpec.fullLabel}, Margin Standar (2 cm), Font Times New Roman 12pt, Spasi 1,15 (Hitam-Putih Formal, Rapi, Siap Cetak & Siap Diperbanyak)`;
 
   const multiSheetInstruction =
     sheetPrompts.length > 1
